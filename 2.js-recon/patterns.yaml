@@ -1,0 +1,243 @@
+patterns:
+  # ── AWS ────────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "AWS Access Key ID"
+      regex: "(AKIA|ASIA|AROA|AIDA|AIPA|ANPA|ANVA|APKA)[0-9A-Z]{16}"
+      confidence: "high"
+
+  - pattern:
+      name: "AWS Secret Access Key"
+      regex: "(?i)aws.{0,30}['\"][0-9a-zA-Z/+]{40}['\"]"
+      confidence: "medium"
+
+  - pattern:
+      name: "AWS MWS Key"
+      regex: "amzn\\.mws\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+      confidence: "high"
+
+  # ── Google / GCP ───────────────────────────────────────────────────────────
+  - pattern:
+      name: "Google API Key"
+      regex: "AIza[0-9A-Za-z\\-_]{35}"
+      confidence: "high"
+
+  - pattern:
+      name: "Google OAuth Client Secret"
+      regex: "GOCSPX-[0-9A-Za-z\\-_]{28}"
+      confidence: "high"
+
+  - pattern:
+      name: "Google OAuth Access Token"
+      regex: "ya29\\.[0-9A-Za-z\\-_]+"
+      confidence: "high"
+
+  - pattern:
+      name: "GCP Service Account Key (JSON snippet)"
+      regex: "\"type\":\\s*\"service_account\""
+      confidence: "high"
+
+  # ── GitHub ─────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "GitHub Personal Access Token (classic)"
+      regex: "ghp_[A-Za-z0-9]{36}"
+      confidence: "high"
+
+  - pattern:
+      name: "GitHub OAuth Token"
+      regex: "gho_[A-Za-z0-9]{36}"
+      confidence: "high"
+
+  - pattern:
+      name: "GitHub App/User/Refresh Token"
+      regex: "(ghu|ghs|ghr)_[A-Za-z0-9]{36}"
+      confidence: "high"
+
+  - pattern:
+      name: "GitHub Fine-Grained PAT"
+      regex: "github_pat_[A-Za-z0-9_]{82}"
+      confidence: "high"
+
+  # ── Stripe ─────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Stripe Live Secret Key"
+      regex: "sk_live_[0-9a-zA-Z]{24,}"
+      confidence: "high"
+
+  - pattern:
+      name: "Stripe Test Secret Key"
+      regex: "sk_test_[0-9a-zA-Z]{24,}"
+      confidence: "high"
+
+  - pattern:
+      name: "Stripe Live Publishable Key"
+      regex: "pk_live_[0-9a-zA-Z]{24,}"
+      confidence: "medium"
+
+  - pattern:
+      name: "Stripe Restricted Key"
+      regex: "rk_live_[0-9a-zA-Z]{24,}"
+      confidence: "high"
+
+  # ── Twilio ─────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Twilio Account SID"
+      regex: "AC[a-z0-9]{32}"
+      confidence: "high"
+
+  - pattern:
+      name: "Twilio Auth Token (near keyword)"
+      regex: "(?i)(twilio|authToken|auth_token).{0,20}[0-9a-f]{32}"
+      confidence: "medium"
+
+  # ── Slack ──────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Slack Bot/User/App Token"
+      regex: "xox[baprs]-[0-9A-Za-z]{10,48}"
+      confidence: "high"
+
+  - pattern:
+      name: "Slack Incoming Webhook"
+      regex: "https://hooks\\.slack\\.com/services/T[A-Za-z0-9_]{8,}/B[A-Za-z0-9_]{8,}/[A-Za-z0-9_]{24,}"
+      confidence: "high"
+
+  # ── SendGrid ───────────────────────────────────────────────────────────────
+  - pattern:
+      name: "SendGrid API Key"
+      regex: "SG\\.[0-9A-Za-z\\-_]{16,}\\.[0-9A-Za-z\\-_]{40,}"
+      confidence: "high"
+
+  # ── Mailgun ────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Mailgun API Key"
+      regex: "key-[0-9a-zA-Z]{32}"
+      confidence: "high"
+
+  # ── Mailchimp ──────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Mailchimp API Key"
+      regex: "[0-9a-f]{32}-us[0-9]{1,2}"
+      confidence: "high"
+
+  # ── Square ─────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Square Access Token"
+      regex: "sq0atp-[0-9A-Za-z\\-_]{22}"
+      confidence: "high"
+
+  - pattern:
+      name: "Square OAuth Secret"
+      regex: "sq0csp-[0-9A-Za-z\\-_]{43}"
+      confidence: "high"
+
+  # ── PayPal / Braintree ─────────────────────────────────────────────────────
+  - pattern:
+      name: "Braintree Access Token"
+      regex: "access_token\\$production\\$[0-9a-z]{16}\\$[0-9a-f]{32}"
+      confidence: "high"
+
+  # ── npm ────────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "npm Access Token"
+      regex: "npm_[A-Za-z0-9]{36}"
+      confidence: "high"
+
+  # ── Azure ──────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Azure Storage Connection String"
+      regex: "DefaultEndpointsProtocol=https;AccountName=[^;]{1,50};AccountKey=[A-Za-z0-9+/=]{88}"
+      confidence: "high"
+
+  - pattern:
+      name: "Azure SAS Token"
+      regex: "sig=[A-Za-z0-9%]{40,}"
+      confidence: "medium"
+
+  # ── Heroku ─────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Heroku API Key"
+      regex: "(?i)heroku.{0,20}[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+      confidence: "medium"
+
+  # ── Shopify ────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Shopify Access Token"
+      regex: "shpat_[a-fA-F0-9]{32}"
+      confidence: "high"
+
+  - pattern:
+      name: "Shopify Custom App Token"
+      regex: "shpca_[a-fA-F0-9]{32}"
+      confidence: "high"
+
+  - pattern:
+      name: "Shopify Private App Token"
+      regex: "shppa_[a-fA-F0-9]{32}"
+      confidence: "high"
+
+  # ── Okta / Auth0 ───────────────────────────────────────────────────────────
+  - pattern:
+      name: "Okta API Token"
+      regex: "00[A-Za-z0-9\\-_]{40}"
+      confidence: "medium"
+
+  # ── Private Keys ───────────────────────────────────────────────────────────
+  - pattern:
+      name: "RSA Private Key"
+      regex: "-----BEGIN RSA PRIVATE KEY-----"
+      confidence: "high"
+
+  - pattern:
+      name: "EC Private Key"
+      regex: "-----BEGIN EC PRIVATE KEY-----"
+      confidence: "high"
+
+  - pattern:
+      name: "OpenSSH Private Key"
+      regex: "-----BEGIN OPENSSH PRIVATE KEY-----"
+      confidence: "high"
+
+  - pattern:
+      name: "PGP Private Key"
+      regex: "-----BEGIN PGP PRIVATE KEY BLOCK-----"
+      confidence: "high"
+
+  # ── JWT ────────────────────────────────────────────────────────────────────
+  - pattern:
+      name: "JSON Web Token"
+      regex: "eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9._-]{10,}\\.[A-Za-z0-9._-]{10,}"
+      confidence: "medium"
+
+  # ── Credentials in URLs ────────────────────────────────────────────────────
+  - pattern:
+      name: "Credentials in URL"
+      regex: "https?://[A-Za-z0-9_.+%-]{3,}:[A-Za-z0-9_.+%@!#$&*-]{3,}@"
+      confidence: "high"
+
+  # ── Firebase ───────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Firebase Database URL"
+      regex: "https://[a-z0-9\\-]+\\.firebaseio\\.com"
+      confidence: "medium"
+
+  # ── Cloudinary ─────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Cloudinary Credentials"
+      regex: "cloudinary://[0-9]{15}:[A-Za-z0-9_\\-]+@[a-z]+"
+      confidence: "high"
+
+  # ── Telegram ───────────────────────────────────────────────────────────────
+  - pattern:
+      name: "Telegram Bot Token"
+      regex: "[0-9]{8,10}:[A-Za-z0-9_\\-]{35}"
+      confidence: "medium"
+
+  # ── Generic high-signal patterns ───────────────────────────────────────────
+  - pattern:
+      name: "Generic Secret Assignment"
+      regex: "(?i)(secret|api_key|apikey|api_secret|auth_token|access_token|client_secret|private_key)\\s*[:=]\\s*['\"][A-Za-z0-9+/=_\\-]{16,}['\"]"
+      confidence: "medium"
+
+  - pattern:
+      name: "Generic Password Assignment"
+      regex: "(?i)(password|passwd|pwd)\\s*[:=]\\s*['\"][^'\"]{6,}['\"]"
+      confidence: "low"

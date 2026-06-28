@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Claude Code local settings
+.claude/
+
+# Secrets / sessions (defense in depth — should never be committed)
+session.json
+*.session.json
+.env
+.env.*
+*.pem
+*.key
+
+# Engagement run output (per-tool result dirs + any timestamped target dirs)
+**/results/
+**/*_results/
+**/runs/
+**/output/
+**/loot/
+**/screenshots/
+**/*_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]/
+*.log
+
+# Framework run dirs at repo root (timestamped per target)
+/*_run_*/
+/runs/
