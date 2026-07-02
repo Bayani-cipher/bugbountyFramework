@@ -1,6 +1,6 @@
 # Project Status
 
-_Last updated: 2026-04-22_
+_Last updated: 2026-07-01 (release 1.1)_
 
 Snapshot of the bug-bounty framework's state and near-term roadmap. The canonical user-facing docs remain in `README.md`; this file tracks what has been built on top of the original 16-tool pipeline and what is queued next.
 
@@ -8,16 +8,34 @@ Snapshot of the bug-bounty framework's state and near-term roadmap. The canonica
 
 ## Headline
 
-The framework has grown two new cross-cutting capabilities on top of the original pipeline:
+The framework has grown three cross-cutting capabilities on top of the original pipeline:
 
 1. **Unified findings database** — every per-tool JSON is normalised, deduped across tools, and written to a single `findings_db.json` per run.
 2. **Authenticated scanning** — a one-time interactive credential prompt produces a `session.json` that every HTTP-level tool consumes for the duration of the pentest.
+3. **SSRF OOB fuzzer (Tool 17, v1.1)** — extends the existing `-r` collaborator plumbing (previously used only by Tools 5 and 12) into a full parameter fuzzer that injects the collaborator URL with per-attempt correlation IDs.
 
-Both are strictly additive: running `orchestrate.py` without the new flags produces identical output to the pre-existing pipeline.
+All three are strictly additive: running `orchestrate.py` without the new flags produces identical command lines for tools 1-14. A non-regression harness in the 1.1 release confirms this — the 14 baseline commands are byte-identical to 1.0.
 
 ---
 
-## What shipped this cycle
+## What shipped this cycle (1.1)
+
+### SSRF OOB fuzzer — Tool 17
+
+- **`17.ssrf_oob/ssrf_oob_fang.py`** — new tool. Consumes Tool 7 arjun findings + Tool 1 `live_parameterized_urls.txt` (either or both). For each `(url, param)` pair, injects the collaborator URL with a per-attempt correlation ID stamped as the leftmost DNS label so a collab hit maps back to the exact `(url, param, variant)` that produced it. Payload variants: `plain`, `https`, `noscheme`, `protorel`, `userinfo` (all opt-in via `--variants`). Sink-aware — always injects known SSRF sink param names (`url`, `image`, `callback`, `webhook`, `proxy`, ...) onto every URL by default, in addition to fuzzing whatever arjun turned up. `--sink-only` and `--no-sinks` for finer control. Bounded by `--max-requests` (default 5000) and `--rate-limit` (default 20 req/s per host) so a large param corpus can't run away. Authenticated-aware via `--session`.
+- **Confirmation is out of band.** Tool 17 writes the correlation map to `<output>.map.json`; the user cross-references collab hits against it. This mirrors the fire-and-tell convention of Tools 5 and 12. Findings default to `confidence: "possible"` / `severity: "info"`; the findings_db parser (`parse_tool17`) upgrades to `confidence: "confirmed"` / `severity: "high"` when the attempt record carries `oob_confirmed: true`, so future automated interactsh polling can lift severities without touching this cycle's code.
+
+### Orchestrator hook (v2.6)
+
+- `orchestrate.py` grows a `run_tool17` invocation as the 15th step. `[N/14]` progress indicators bumped to `[N/15]`. The `-r/--redirect-url` gate is extended: it's now required when *any* of `{5, 17}` are not skipped (previously only 5). SUMMARY.txt gains a Tool 17 section. `SESSION_AWARE_TOOLS` now includes 17.
+
+### findings_db.py hook
+
+- `parse_tool17` groups attempts by `(url, param)` (many variants per pair) and emits one `ssrf_candidate` finding per pair, aggregating variants + correlation IDs into the evidence line.
+
+---
+
+## What shipped previously (1.0)
 
 ### Unified findings DB
 
@@ -70,22 +88,32 @@ Both are strictly additive: running `orchestrate.py` without the new flags produ
 | 14 | graphql | yes | yes |
 | 15 | analyze (Claude) | N/A | no |
 | 16 | act (Claude) | N/A | no |
+| 17 | ssrf_oob (v1.1) | yes | yes |
 
-Total: 8 of 14 scanning tools now honour authenticated sessions; the other 6 have no meaningful concept of "logged-in" in their problem domain.
+Total: 9 of 15 scanning tools honour authenticated sessions; the other 6 have no meaningful concept of "logged-in" in their problem domain.
 
 ---
 
-## Files added / changed this cycle
+## Files added / changed
 
-### New files (framework root)
+### 1.1 cycle
 
+**New:**
+- `17.ssrf_oob/ssrf_oob_fang.py` — SSRF OOB fuzzer
+
+**Modified:**
+- `orchestrate.py` — `TOOL17_SCRIPT`, `run_tool17`, gate/skip/step-indicator updates, SUMMARY.txt section, `SESSION_AWARE_TOOLS = {..., 17}`
+- `findings_db.py` — `parse_tool17`, registered in the parsers list
+
+### 1.0 cycle
+
+**New files (framework root)**
 - `findings_db.py` — unified findings normaliser
 - `session.py` — shared session loader + helpers
 - `auth_setup.py` — interactive credential prompter
 - `PROJECT_STATUS.md` — this file
 
-### Modified files
-
+**Modified files**
 - `orchestrate.py` — `--auth` / `--session` flags, canary check, session plumbing into 8 tools, `findings_db.json` generation hook
 - `1.ai_bb.sh/ai_bb_v3.0.sh` — `--headers-file` arg, `NUCLEI_HEADER_FLAGS` applied to both nuclei passes
 - `4.corsFang/corsFang.py`, `5.OpenRedirectFang/redirect_fang.py`, `7.arjun/arjun_fang.py`, `8.feroxbuster/feroxbuster_fang.py`, `12.hostheader/hostheader_fang.py`, `13.kiterunner/kiterunner_fang.py`, `14.graphql/graphql_fang.py` — `--session` flag + HTTP-call retrofits
@@ -141,8 +169,8 @@ Derived from the original "what's next" triage. Numbering matches that list for 
 
 ### Tier 1 — biggest remaining gaps
 
-- **#2 SSRF OOB fuzzer** — reuse the existing `-r` collaborator URL; inject into every param discovered by arjun + parameterized-URL lists.
-- **#3 Nuclei DAST over discovered routes** — run `nuclei -dast` / fuzzing templates over the merged route/param set produced by tools 7 + 8 + 13. Cheap win; roughly doubles findings on most targets.
+- **~~#2 SSRF OOB fuzzer~~** — **shipped in 1.1 as Tool 17.**
+- **#3 Nuclei DAST over discovered routes** — run `nuclei -dast` / fuzzing templates over the merged route/param set produced by tools 7 + 8 + 13. Cheap win; roughly doubles findings on most targets. **Next to build.**
 - **#13 Context-aware PoCs in `act.py`** — hand Claude the actual finding response bodies/headers instead of just the plaintext summary, so generated PoCs are correct, not plausible.
 
 ### Tier 2 — vuln classes

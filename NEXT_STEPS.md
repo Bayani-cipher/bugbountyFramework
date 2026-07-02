@@ -1,33 +1,33 @@
 # Next Steps — Build Plan
 
-_Created 2026-04-22 — plan for the next build session._
+_Updated 2026-07-01 (release 1.1)._
 
 Goal: close the highest-ROI gaps in the current vulnerability coverage. Not every backlog item is worth the time; this plan ranks by **new findings per hour of development** rather than by what sounds interesting.
 
 ---
 
-## Build this next, in this order
+## Shipped in 1.1
 
-### 1. SSRF OOB fuzzer  (backlog #2)
+### ~~SSRF OOB fuzzer (backlog #2)~~ — done
 
-**Status:** queued — build first.
+Delivered as Tool 17 (`17.ssrf_oob/ssrf_oob_fang.py`). See `PROJECT_STATUS.md` for the coverage matrix and file changes. Highlights vs. the original plan:
 
-**Why first:** the `-r` collaborator URL is already plumbed through Tools 5 and 12. Extending the same OOB mechanism to fuzz every parameter against known SSRF sinks costs roughly half a day and typically finds critical bugs. Best ROI on the entire backlog.
+- Consumes arjun + `live_parameterized_urls.txt` (either or both).
+- Sink-name injection + blind param fuzz; `--sink-only` / `--no-sinks` for scope control.
+- Per-attempt correlation IDs stamped as the leftmost DNS label — a collab hit maps back to the exact `(url, param, variant)`.
+- 5 payload variants (`plain`, `https`, `noscheme`, `protorel`, `userinfo`) via `--variants`.
+- `--session` aware; normalised into `findings_db.json` as `ssrf_candidate`.
+- Bounded by `--max-requests` and per-host `--rate-limit`.
 
-**Scope:**
-- New tool (call it Tool 17) that takes the merged parameter corpus from Tool 7 (arjun) plus parameterized URLs from Tool 1.
-- Inject the collaborator URL into every param name matching known SSRF sinks: `url=`, `image=`, `callback=`, `redirect=`, `webhook=`, `proxy=`, `fetch=`, `target=`, `dest=`, `continue=`, `uri=`, `src=`, `ref=`, `path=`, `data=`, `domain=`, `feed=`.
-- Also fuzz blindly into every discovered param, not just named sinks (catches unusual names).
-- Confirm via DNS or HTTP hit to the collaborator host — the user is responsible for providing the collaborator (e.g. interactsh, Burp Collaborator, own DNS server).
-- Authenticated-aware — accept `--session` like the other retrofitted tools.
-
-**Estimated effort:** half a day.
+Confirmation is out of band. Automated collab polling was intentionally deferred — the DB parser already recognises `oob_confirmed: true`, so a future polling integration lands as an additive change without touching Tool 17 or findings_db.py.
 
 ---
 
-### 2. Nuclei DAST pass over merged routes + params  (backlog #3)
+## Build this next, in this order
 
-**Status:** queued — build second.
+### 1. Nuclei DAST pass over merged routes + params  (backlog #3)
+
+**Status:** queued — build first (v1.2).
 
 **Why:** Tool 1 pass 2 only runs nuclei over parameterized URLs from Wayback / gau. Tools 7 + 8 + 13 discover thousands more URLs and parameters that never get scanned by any fuzzing template. Roughly doubles findings on most targets for a very low build cost.
 
@@ -41,9 +41,9 @@ Goal: close the highest-ROI gaps in the current vulnerability coverage. Not ever
 
 ---
 
-### 3. Headless XSS verification  (backlog #4)
+### 2. Headless XSS verification  (backlog #4)
 
-**Status:** queued — build third.
+**Status:** queued — build second (v1.2).
 
 **Why:** Nuclei's fuzzing templates flag *candidate* XSS but never confirm execution. Most bug bounty programs require a working PoC, not a reflection-only finding. Converting candidates to confirmed findings with screenshot evidence dramatically raises the quality of `REPORT_DRAFT.md`.
 
@@ -85,17 +85,17 @@ The backlog has roughly 16 more items. Most of them sound valuable in planning b
 - **Binary / mobile / physical / social** — wrong tool for the job.
 - **OAuth / OIDC / SAML protocol flaws** — too protocol-specific and manual; rely on specialised tools per target (SAML Raider, oauth-tester).
 - **HTTP/2 / HTTP/3-specific attacks** — real but too niche.
-- **Second-order / blind SSRF beyond OOB** — the OOB fuzzer (#1 above) covers 80% of this.
+- **Second-order / blind SSRF beyond OOB** — Tool 17 covers 80% of this.
 
 Framework is already at diminishing returns for generic unauthenticated scanning. Future work must target specific, high-impact bug classes tied to what real targets actually have.
 
 ---
 
-## When we start tonight
+## When we start next session
 
 Resume with:
 - `cat NEXT_STEPS.md` to reload priorities
 - `cat PROJECT_STATUS.md` for full framework state
-- Build item 1 (SSRF OOB fuzzer) first
+- Build item 1 (nuclei DAST merged-corpus pass) first
 
-Kick off with: _"Start on the SSRF fuzzer (NEXT_STEPS item 1)."_
+Kick off with: _"Start on the nuclei DAST pass (NEXT_STEPS item 1)."_

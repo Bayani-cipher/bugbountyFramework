@@ -354,6 +354,60 @@ def parse_tool7(run_dir: Path) -> list[dict]:
     return out
 
 
+def parse_tool17(run_dir: Path) -> list[dict]:
+    """SSRF OOB fuzzer (Tool 17). Each input record is one (url, param, variant)
+    injection attempt. We emit one finding per (url, param) pair — variants are
+    just retries against the same logical target. Severity is high for
+    OOB-confirmed hits, info otherwise (the attempt itself is not a vuln)."""
+    out: list[dict] = []
+    data = _load_json(run_dir / "17_ssrf_oob_findings.json") or []
+    if not isinstance(data, list):
+        return out
+
+    # Group attempts by (url, param) — many variants per pair.
+    by_target: dict[tuple[str, str], list[dict]] = {}
+    for rec in data:
+        url = rec.get("original_url", "")
+        param = rec.get("param", "")
+        if not url or not param:
+            continue
+        by_target.setdefault((url, param), []).append(rec)
+
+    for (url, param), attempts in by_target.items():
+        host = _host_of(url)
+        confirmed = [a for a in attempts if a.get("oob_confirmed")]
+        is_confirmed = bool(confirmed)
+        variants = sorted({a.get("variant", "") for a in attempts if a.get("variant")})
+        cids = sorted({a.get("correlation_id", "") for a in attempts
+                       if a.get("correlation_id")})
+        evidence = (
+            f"variants={','.join(variants)}"
+            f" attempts={len(attempts)}"
+            f" cids={','.join(cids[:6])}"
+            + ("" if len(cids) <= 6 else f" (+{len(cids) - 6} more)")
+        )
+        out.append(_rec(
+            host=host,
+            url=url,
+            vuln_class="ssrf_candidate",
+            title=f"SSRF OOB candidate via {param}",
+            severity="high" if is_confirmed else "info",
+            confidence="confirmed" if is_confirmed else "possible",
+            tool="Tool 17 - ssrf_oob_fang",
+            evidence=evidence,
+            details={
+                "original_url": url,
+                "param": param,
+                "variants": variants,
+                "correlation_ids": cids,
+                "attempts": attempts,
+                "oob_confirmed": is_confirmed,
+            },
+            dedupe_key=("ssrf_candidate", url, param),
+        ))
+    return out
+
+
 def parse_tool8(run_dir: Path) -> list[dict]:
     out: list[dict] = []
     data = _load_json(run_dir / "08_feroxbuster_findings.json") or []
@@ -608,6 +662,7 @@ def build_findings_db(
         ("Tool 12", lambda: parse_tool12(run_dir)),
         ("Tool 13", lambda: parse_tool13(run_dir)),
         ("Tool 14", lambda: parse_tool14(run_dir)),
+        ("Tool 17", lambda: parse_tool17(run_dir)),
     ]
 
     all_records: list[dict] = []

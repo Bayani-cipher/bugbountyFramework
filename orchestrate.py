@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 
 """
-orchestrate.py — Bug Bounty Framework Orchestrator v2.5
+orchestrate.py — Bug Bounty Framework Orchestrator v2.6
 
-Runs all 14 framework tools in sequence and produces a consolidated
+Runs all 15 framework tools in sequence and produces a consolidated
 SUMMARY.txt ready to paste into Claude for attack surface analysis.
 
 Usage:
@@ -43,6 +43,7 @@ TOOL11_SCRIPT   = FRAMEWORK_ROOT / "11.takeover"        / "takeover_fang.py"
 TOOL12_SCRIPT   = FRAMEWORK_ROOT / "12.hostheader"      / "hostheader_fang.py"
 TOOL13_SCRIPT   = FRAMEWORK_ROOT / "13.kiterunner"      / "kiterunner_fang.py"
 TOOL14_SCRIPT   = FRAMEWORK_ROOT / "14.graphql"         / "graphql_fang.py"
+TOOL17_SCRIPT   = FRAMEWORK_ROOT / "17.ssrf_oob"        / "ssrf_oob_fang.py"
 ANALYZE_SCRIPT  = FRAMEWORK_ROOT / "15.analyze"         / "analyze.py"
 ACT_SCRIPT      = FRAMEWORK_ROOT / "16.act"             / "act.py"
 AUTH_SETUP      = FRAMEWORK_ROOT / "auth_setup.py"
@@ -50,7 +51,7 @@ AUTH_SETUP      = FRAMEWORK_ROOT / "auth_setup.py"
 # Tools that know how to consume --session <path> (Python tools) or
 # --headers-file <path> (Tool 1 bash script).
 # Others run unauthenticated regardless of --session (they simply ignore it).
-SESSION_AWARE_TOOLS = {1, 4, 5, 7, 8, 12, 13, 14}
+SESSION_AWARE_TOOLS = {1, 4, 5, 7, 8, 12, 13, 14, 17}
 
 TOOL1_FIXED_ROOT    = Path.home() / "bugbounty" / "output"
 DEFAULT_BASE_OUTPUT = Path.home() / "bugbounty" / "orchestrated"
@@ -938,6 +939,85 @@ def run_tool7(domain: str, run_dir: Path, threads: int,
     ]
     return result
 
+
+def run_tool17(domain: str, redirect_url: Optional[str], run_dir: Path,
+               threads: int, log: logging.Logger, skip: bool,
+               timeout: Optional[int]) -> ToolResult:
+    """Tool 17: SSRF OOB fuzzer. Consumes Tool 7 arjun JSON +
+    Tool 1 live_parameterized_urls.txt; injects the collaborator URL into
+    every discovered (url, param) pair with per-attempt correlation IDs.
+    Skipped if no collaborator URL is configured or if both inputs are
+    empty."""
+    result = ToolResult(tool_num=17, name="ssrf_oob_fang.py")
+    if skip:
+        result.skipped = True
+        log.info("[Tool 17] Skipped.")
+        return result
+    if not redirect_url:
+        log.warning("[Tool 17] No collaborator URL (-r) supplied — skipping SSRF fuzzer.")
+        result.skipped = True
+        return result
+
+    arjun_path = run_dir / "07_arjun_findings.json"
+    param_urls = TOOL1_FIXED_ROOT / domain / "live_parameterized_urls.txt"
+
+    have_arjun = arjun_path.exists() and arjun_path.stat().st_size > 0
+    have_urls  = param_urls.exists() and param_urls.stat().st_size > 0
+    if not have_arjun and not have_urls:
+        log.warning("[Tool 17] No arjun findings and no live_parameterized_urls.txt — "
+                    "nothing to fuzz, skipping.")
+        result.skipped = True
+        return result
+
+    findings_path = run_dir / "17_ssrf_oob_findings.json"
+    cmd = [
+        "python3", str(TOOL17_SCRIPT),
+        "-r", redirect_url,
+        "-o", str(findings_path),
+        "-t", str(min(threads, 20)),
+    ] + _session_cli_args()
+    if have_arjun:
+        cmd += ["--from-arjun", str(arjun_path)]
+    if have_urls:
+        cmd += ["--from-urls", str(param_urls)]
+
+    log.info("[Tool 17] Running ssrf_oob_fang (SSRF OOB fuzzer)...")
+    rc, elapsed = run_tool(cmd, "Tool17", log, timeout=timeout)
+    result.returncode = rc
+    result.duration_s = elapsed
+
+    ssrf_data: list[dict] = []
+    if findings_path.exists():
+        try:
+            ssrf_data = json.loads(findings_path.read_text())
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    responses = sum(1 for r in ssrf_data
+                    if isinstance(r.get("http_status"), int) and r["http_status"] < 500)
+    confirmed = sum(1 for r in ssrf_data if r.get("oob_confirmed"))
+    result.counts = {
+        "attempts":           len(ssrf_data),
+        "responses_received": responses,
+        "oob_confirmed":      confirmed,
+    }
+    # Preview: just confirmed hits if any, else a sample of attempts.
+    preview: list[str] = []
+    confirmed_recs = [r for r in ssrf_data if r.get("oob_confirmed")]
+    sample = confirmed_recs or ssrf_data[:5]
+    for r in sample:
+        tag = "[CONFIRMED]" if r.get("oob_confirmed") else "[sent]"
+        preview.append(
+            f"  {tag} cid={r.get('correlation_id', '?')}  "
+            f"{r.get('variant', '?'):9s}  "
+            f"{r.get('original_url', '')}  param={r.get('param', '')}"
+        )
+    if not confirmed_recs and ssrf_data:
+        map_path = findings_path.with_suffix(findings_path.suffix + ".map.json")
+        preview.append(f"  (manual confirmation — check collab for hits on *.{redirect_url.split('//')[-1].split('/')[0]} ; map={map_path})")
+    result.findings_preview = preview
+    return result
+
 # ---------------------------------------------------------------------------
 # Summary generation
 # ---------------------------------------------------------------------------
@@ -966,8 +1046,8 @@ def generate_summary(
     url_file_source: str,
 ) -> Path:
     lines: list[str] = []
-    # main() always appends exactly 14 results; ValueError here means a bug above
-    r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14 = results
+    # main() always appends exactly 15 results; ValueError here means a bug above
+    r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r17 = results
 
     # Header
     lines += [
@@ -1179,6 +1259,20 @@ def generate_summary(
         if r14.findings_preview:
             lines += ["", "  --- GraphQL Findings ---"] + r14.findings_preview
 
+    # Tool 17
+    _section(lines, r17)
+    if r17.skipped:
+        lines.append("  Skipped by user.")
+    else:
+        c = r17.counts
+        lines += [
+            f"  SSRF fuzz attempts fired   : {c.get('attempts', 0)}",
+            f"    Responses received        : {c.get('responses_received', 0)}",
+            f"    OOB-confirmed hits        : {c.get('oob_confirmed', 0)}",
+        ]
+        if r17.findings_preview:
+            lines += ["", "  --- SSRF OOB Attempts ---"] + r17.findings_preview
+
     # Footer
     lines += [
         "",
@@ -1202,7 +1296,7 @@ def generate_summary(
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="orchestrate.py",
-        description="Bug Bounty Orchestrator — runs all 14 framework tools and generates SUMMARY.txt",
+        description="Bug Bounty Orchestrator — runs all 15 framework tools and generates SUMMARY.txt",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
@@ -1214,7 +1308,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "-r", "--redirect-url",
         default=None, metavar="URL",
-        help="Attacker-controlled URL for open redirect confirmation (required unless --skip 5).",
+        help="Attacker-controlled / collaborator URL used by Tools 5 (open redirect), "
+             "12 (Host header OOB) and 17 (SSRF OOB). Required unless every tool that "
+             "uses it is skipped (e.g. --skip 5 17).",
     )
     p.add_argument(
         "--base-output",
@@ -1228,7 +1324,9 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument(
         "--skip",
-        type=int, nargs="+", choices=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], default=[],
+        type=int, nargs="+",
+        choices=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17],
+        default=[],
         metavar="N",
         help="Skip tool(s) by number. E.g. --skip 1 3",
     )
@@ -1270,12 +1368,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    # Validate redirect_url is provided unless tool 5 is skipped
-    if 5 not in (args.skip or []) and not args.redirect_url:
+    # Validate redirect_url is provided unless every tool that needs it is skipped.
+    _skipped = set(args.skip or [])
+    _needs_collab = {5, 17} - _skipped
+    if _needs_collab and not args.redirect_url:
         sys.exit(
-            "Error: -r/--redirect-url is required when Tool 5 is not skipped.\n"
+            "Error: -r/--redirect-url is required when "
+            f"Tool(s) {sorted(_needs_collab)} are not skipped.\n"
             "Provide a domain you control, e.g.: -r https://your-collaborator-domain.com\n"
-            "Or skip Tool 5 entirely: --skip 5"
+            "Or skip those tools entirely (e.g. --skip 5 17)."
         )
 
     setup_environment()
@@ -1334,7 +1435,7 @@ def main() -> None:
     print(f"{'='*60}\n")
 
     # Tool 1
-    print(f"[1/14] Initial Wide Recon (ai_bb.sh — subfinder + dnsx)...")
+    print(f"[1/15] Initial Wide Recon (ai_bb.sh — subfinder + dnsx)...")
     r1 = run_tool1(args.domain, log, skip=(1 in args.skip), timeout=args.timeout, run_dir=run_dir)
     results.append(r1)
     if not r1.skipped:
@@ -1347,7 +1448,7 @@ def main() -> None:
     log.info(f"URL file for Tools 4&5: {url_file}  [{url_source}]")
 
     # Tool 2
-    print(f"\n[2/14] JS Recon (js-ReconFang)...")
+    print(f"\n[2/15] JS Recon (js-ReconFang)...")
     r2 = run_tool2(args.domain, run_dir, args.threads, log, skip=(2 in args.skip), timeout=args.timeout)
     results.append(r2)
     if not r2.skipped:
@@ -1356,7 +1457,7 @@ def main() -> None:
               f"secrets={c.get('jsleaks_findings',0)}  nuclei={c.get('nuclei_findings',0)}")
 
     # Tool 3
-    print(f"\n[3/14] S3 Recon (s3-reconFang)...")
+    print(f"\n[3/15] S3 Recon (s3-reconFang)...")
     r3 = run_tool3(args.domain, run_dir, args.threads, log, skip=(3 in args.skip), timeout=args.timeout)
     results.append(r3)
     if not r3.skipped:
@@ -1365,28 +1466,28 @@ def main() -> None:
               f"writable={c.get('writable',0)}  takeover={c.get('takeover',0)}")
 
     # Tool 4
-    print(f"\n[4/14] CORS Scan (corsFang)...")
+    print(f"\n[4/15] CORS Scan (corsFang)...")
     r4 = run_tool4(url_file, args.domain, run_dir, args.threads, log, skip=(4 in args.skip), timeout=args.timeout)
     results.append(r4)
     if not r4.skipped:
         print(f"      → vulnerable_urls={r4.counts.get('vulnerable_urls', 0)}")
 
     # Tool 5
-    print(f"\n[5/14] Open Redirect Scan (redirect_fang)...")
+    print(f"\n[5/15] Open Redirect Scan (redirect_fang)...")
     r5 = run_tool5(url_file, args.redirect_url or "", run_dir, args.threads, log, skip=(5 in args.skip), timeout=args.timeout)
     results.append(r5)
     if not r5.skipped:
         print(f"      → open_redirects={r5.counts.get('open_redirects', 0)}")
 
     # Tool 6
-    print(f"\n[6/14] HTTP Request Smuggling (smuggler_fang)...")
+    print(f"\n[6/15] HTTP Request Smuggling (smuggler_fang)...")
     r6 = run_tool6(args.domain, run_dir, args.threads, log, skip=(6 in args.skip), timeout=args.timeout)
     results.append(r6)
     if not r6.skipped:
         print(f"      → vulnerable_hosts={r6.counts.get('vulnerable_hosts', 0)}")
 
     # Tool 7
-    print(f"\n[7/14] Hidden Parameter Discovery (arjun_fang)...")
+    print(f"\n[7/15] Hidden Parameter Discovery (arjun_fang)...")
     r7 = run_tool7(args.domain, run_dir, args.threads, log, skip=(7 in args.skip), timeout=args.timeout)
     results.append(r7)
     if not r7.skipped:
@@ -1394,7 +1495,7 @@ def main() -> None:
               f"total_params={r7.counts.get('total_params_found', 0)}")
 
     # Tool 8
-    print(f"\n[8/14] Directory & Endpoint Bruteforcing (feroxbuster_fang)...")
+    print(f"\n[8/15] Directory & Endpoint Bruteforcing (feroxbuster_fang)...")
     r8 = run_tool8(args.domain, run_dir, args.threads, log, skip=(8 in args.skip), timeout=args.timeout)
     results.append(r8)
     if not r8.skipped:
@@ -1403,7 +1504,7 @@ def main() -> None:
               f"high_value={r8.counts.get('high_value_paths', 0)}")
 
     # Tool 9
-    print(f"\n[9/14] Visual Recon / Screenshots (screenshot_fang)...")
+    print(f"\n[9/15] Visual Recon / Screenshots (screenshot_fang)...")
     r9 = run_tool9(args.domain, run_dir, args.threads, log, skip=(9 in args.skip), timeout=args.timeout)
     results.append(r9)
     if not r9.skipped:
@@ -1411,7 +1512,7 @@ def main() -> None:
               f"failed={r9.counts.get('failed', 0)}")
 
     # Tool 10
-    print(f"\n[10/14] GitHub Secret Exposure (github_fang)...")
+    print(f"\n[10/15] GitHub Secret Exposure (github_fang)...")
     r10 = run_tool10(args.domain, run_dir, log, skip=(10 in args.skip), timeout=args.timeout)
     results.append(r10)
     if not r10.skipped:
@@ -1419,7 +1520,7 @@ def main() -> None:
               f"verified={r10.counts.get('verified', 0)}")
 
     # Tool 11
-    print(f"\n[11/14] Subdomain Takeover Scan (takeover_fang)...")
+    print(f"\n[11/15] Subdomain Takeover Scan (takeover_fang)...")
     r11 = run_tool11(args.domain, run_dir, args.threads, log, skip=(11 in args.skip), timeout=args.timeout)
     results.append(r11)
     if not r11.skipped:
@@ -1427,7 +1528,7 @@ def main() -> None:
               f"high/critical={r11.counts.get('high_critical', 0)}")
 
     # Tool 12
-    print(f"\n[12/14] Host Header Injection Scan (hostheader_fang)...")
+    print(f"\n[12/15] Host Header Injection Scan (hostheader_fang)...")
     r12 = run_tool12(args.domain, args.redirect_url, run_dir, args.threads, log, skip=(12 in args.skip), timeout=args.timeout)
     results.append(r12)
     if not r12.skipped:
@@ -1436,7 +1537,7 @@ def main() -> None:
               f"redirect={r12.counts.get('redirect', 0)}")
 
     # Tool 13
-    print(f"\n[13/14] API Route Discovery (kiterunner_fang)...")
+    print(f"\n[13/15] API Route Discovery (kiterunner_fang)...")
     r13 = run_tool13(args.domain, run_dir, args.threads, log, skip=(13 in args.skip), timeout=args.timeout)
     results.append(r13)
     if not r13.skipped:
@@ -1444,13 +1545,23 @@ def main() -> None:
               f"high_value={r13.counts.get('high_value', 0)}")
 
     # Tool 14
-    print(f"\n[14/14] GraphQL Endpoint Discovery & Security Scan (graphql_fang)...")
+    print(f"\n[14/15] GraphQL Endpoint Discovery & Security Scan (graphql_fang)...")
     r14 = run_tool14(args.domain, run_dir, args.threads, log, skip=(14 in args.skip), timeout=args.timeout)
     results.append(r14)
     if not r14.skipped:
         print(f"      → endpoints={r14.counts.get('total_endpoints', 0)}  "
               f"high={r14.counts.get('high', 0)}  "
               f"medium={r14.counts.get('medium', 0)}")
+
+    # Tool 17 — SSRF OOB fuzzer (runs after arjun so its output is available)
+    print(f"\n[15/15] SSRF OOB Fuzzer (ssrf_oob_fang)...")
+    r17 = run_tool17(args.domain, args.redirect_url, run_dir, args.threads,
+                     log, skip=(17 in args.skip), timeout=args.timeout)
+    results.append(r17)
+    if not r17.skipped:
+        print(f"      → attempts={r17.counts.get('attempts', 0)}  "
+              f"responses={r17.counts.get('responses_received', 0)}  "
+              f"confirmed={r17.counts.get('oob_confirmed', 0)}")
 
     # Generate summary
     print(f"\n{'='*60}")
